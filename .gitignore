@@ -1,0 +1,8 @@
+/target
+**/cargo.lock
+**.py
+**.txt
+**.json
+src/main.rs
+mc.jar
+/mc_src
