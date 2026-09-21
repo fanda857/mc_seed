@@ -2,11 +2,12 @@ use std::ops::{Bound, RangeBounds};
 
 use md5::{Digest, Md5};
 
-use crate::core::pos::CPos;
+use crate::core::pos::{BPos, CPos};
 
 const GOLDEN_RATIO: u64 = 11400714819323198485;
 const SILVER_RATIO: u64 = 7640891576956012809;
 
+#[derive(Debug, Clone, Copy)]
 pub struct Xrng {
     pub lo: u64,
     pub hi: u64,
@@ -145,6 +146,28 @@ impl Xrng {
         let split_low = unmixed_low ^ identifier_low;
         let split_high = unmixed_high ^ identifier_high;
 
+        Self {
+            hi: split_high,
+            lo: split_low,
+        }
+    }
+
+    pub fn from_string_mixed(seed: u64, s: &str) -> Self {
+        let unmixed_low = seed ^ 7640891576956012809;
+        let unmixed_high = unmixed_low.wrapping_sub(7046029254386353131);
+        let mut hasher = Md5::new();
+        hasher.update(s.as_bytes());
+        let result = hasher.finalize();
+        let identifier_low = u64::from_be_bytes([
+            result[0], result[1], result[2], result[3], result[4], result[5], result[6], result[7],
+        ]);
+        let identifier_high = u64::from_be_bytes([
+            result[8], result[9], result[10], result[11], result[12], result[13], result[14],
+            result[15],
+        ]);
+        let split_low = unmixed_low ^ identifier_low;
+        let split_high = unmixed_high ^ identifier_high;
+
         let mixed_low = mix_stafford_13(split_low);
         let mixed_high = mix_stafford_13(split_high);
 
@@ -179,6 +202,23 @@ impl Xrng {
         let seed = pop_seed.wrapping_add(salt as i64);
         self.set_seed(seed as u64);
         seed
+    }
+
+    const fn coords_seed(x: i32, y: i32, z: i32) -> u64 {
+        let y = y as u64;
+        let z = z as u64;
+        let mut seed = (x.wrapping_mul(3129871) as u64) ^ z.wrapping_mul(116129781) ^ y;
+        seed = seed
+            .wrapping_mul(seed)
+            .wrapping_mul(42317861)
+            .wrapping_add(seed.wrapping_mul(11));
+        seed >> 16
+    }
+
+    pub const fn set_position_seed(&mut self, bpos: BPos) {
+        let seed = Self::coords_seed(bpos.x, bpos.y, bpos.z);
+        let lo = seed ^ self.lo;
+        self.lo = lo;
     }
 
     pub fn skip(&mut self, n: i32) {
