@@ -19,6 +19,20 @@ const fn mix_stafford_13(seed: u64) -> u64 {
     seed ^ (seed >> 31)
 }
 
+fn md5_halves(s: &str) -> (u64, u64) {
+    let mut hasher = Md5::new();
+    hasher.update(s.as_bytes());
+    let result = hasher.finalize();
+    let lo = u64::from_be_bytes([
+        result[0], result[1], result[2], result[3], result[4], result[5], result[6], result[7],
+    ]);
+    let hi = u64::from_be_bytes([
+        result[8], result[9], result[10], result[11], result[12], result[13], result[14],
+        result[15],
+    ]);
+    (lo, hi)
+}
+
 impl Xrng {
     pub const fn new(lo: u64, hi: u64) -> Self {
         if lo | hi == 0 {
@@ -130,41 +144,33 @@ impl Xrng {
         (self.next_bits_n(24) as f32) * 5.9604645E-8
     }
 
-    pub fn from_string(seed: u64, s: &str) -> Self {
-        let unmixed_low = seed ^ 7640891576956012809;
-        let unmixed_high = unmixed_low.wrapping_sub(7046029254386353131);
-        let mut hasher = Md5::new();
-        hasher.update(s.as_bytes());
-        let result = hasher.finalize();
-        let identifier_low = u64::from_be_bytes([
-            result[0], result[1], result[2], result[3], result[4], result[5], result[6], result[7],
-        ]);
-        let identifier_high = u64::from_be_bytes([
-            result[8], result[9], result[10], result[11], result[12], result[13], result[14],
-            result[15],
-        ]);
-        let split_low = unmixed_low ^ identifier_low;
-        let split_high = unmixed_high ^ identifier_high;
-
-        Self {
-            hi: split_high,
-            lo: split_low,
-        }
+    pub const fn fork(&mut self) -> Self {
+        let lo = self.next_long() as u64;
+        let hi = self.next_long() as u64;
+        Self { lo, hi }
     }
 
-    pub fn from_string_mixed(seed: u64, s: &str) -> Self {
+    pub fn from_string(seed: u64, s: &str) -> Self {
+        let mut r = Self::with_seed(seed);
+        r = r.fork();
+        let (salt_lo, salt_hi) = md5_halves(s);
+        r.lo ^= salt_lo;
+        r.hi ^= salt_hi;
+        r.fork()
+    }
+
+    pub const fn from_string_prehashed(seed: u64, hash: (u64, u64)) -> Self {
+        let mut r = Self::with_seed(seed);
+        r = r.fork();
+        r.lo ^= hash.0;
+        r.hi ^= hash.1;
+        r.fork()
+    }
+
+    pub fn from_sequence(seed: u64, s: &str) -> Self {
         let unmixed_low = seed ^ 7640891576956012809;
         let unmixed_high = unmixed_low.wrapping_sub(7046029254386353131);
-        let mut hasher = Md5::new();
-        hasher.update(s.as_bytes());
-        let result = hasher.finalize();
-        let identifier_low = u64::from_be_bytes([
-            result[0], result[1], result[2], result[3], result[4], result[5], result[6], result[7],
-        ]);
-        let identifier_high = u64::from_be_bytes([
-            result[8], result[9], result[10], result[11], result[12], result[13], result[14],
-            result[15],
-        ]);
+        let (identifier_low, identifier_high) = md5_halves(s);
         let split_low = unmixed_low ^ identifier_low;
         let split_high = unmixed_high ^ identifier_high;
 
@@ -212,7 +218,7 @@ impl Xrng {
             .wrapping_mul(seed)
             .wrapping_mul(42317861)
             .wrapping_add(seed.wrapping_mul(11));
-        seed >> 16
+        ((seed as i64) >> 16) as u64
     }
 
     pub const fn set_position_seed(&mut self, bpos: BPos) {
